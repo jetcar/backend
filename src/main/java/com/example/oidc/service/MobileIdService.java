@@ -8,6 +8,9 @@ import com.example.oidc.storage.OidcClient;
 import com.example.oidc.storage.OidcClientRegistry;
 import com.example.oidc.storage.IOidcSessionStore;
 import com.example.oidc.storage.UserInfo;
+import com.example.oidc.storage.AuthorizationGrant;
+import com.example.oidc.storage.AuthorizationContext;
+import com.example.oidc.util.OidcRedirects;
 import com.example.oidc.util.PersonalCodeHelper;
 import com.example.oidc.util.RandomCodeGenerator;
 import ee.sk.mid.MidAuthenticationHashToSign;
@@ -53,7 +56,9 @@ public class MobileIdService implements IMobileIdService {
             String clientId,
             String redirectUri,
             String codeChallenge,
-            String codeChallengeMethod) {
+            String codeChallengeMethod,
+            String state, String nonce, String scope) {
+        AuthorizationContext context = AuthorizationContext.create(clientRegistry, clientId, redirectUri, state, nonce, scope);
         OidcClient client = clientRegistry.isValidClient(clientId, redirectUri);
         if (client == null) {
             MobileIdStartResponse errorResponse = new MobileIdStartResponse();
@@ -91,6 +96,7 @@ public class MobileIdService implements IMobileIdService {
 
         MobileIdSession session = new MobileIdSession(false, personalCode, fullPhoneNumber,
                 authenticationHash.getHashInBase64());
+        session.setAuthorizationContext(context);
 
         // Store PKCE data in session if provided
         if (codeChallenge != null && !codeChallenge.isEmpty()) {
@@ -114,6 +120,13 @@ public class MobileIdService implements IMobileIdService {
         MobileIdSession session = oidcSessionStore.getMobileIdSession(sessionId);
         MobileIdCheckResponse response = new MobileIdCheckResponse();
         response.sessionId = sessionId;
+
+        AuthorizationContext context = session == null ? null : session.getAuthorizationContext();
+        if (context == null || !context.matches(clientId, redirectUri, state, nonce, scope)
+                || !"code".equals(responseType)) {
+            response.error = "Invalid or expired authorization context";
+            return response;
+        }
 
         boolean complete = false;
         OidcClient client = clientRegistry.isValidClient(clientId, redirectUri);
@@ -171,6 +184,13 @@ public class MobileIdService implements IMobileIdService {
         }
 
         if (authorized && validClient && session != null && client != null && authenticationResult != null) {
+            MobileIdSession claimedSession = oidcSessionStore.consumeMobileIdSession(sessionId);
+            if (claimedSession == null || !context.equals(claimedSession.getAuthorizationContext())
+                    || !session.getAuthenticationHash().equals(claimedSession.getAuthenticationHash())) {
+                response.authorized = false;
+                response.error = "Session not found or already completed";
+                return response;
+            }
             MidAuthenticationIdentity identityUser = authenticationResult.getAuthenticationIdentity();
             String code = RandomCodeGenerator.generateRandomCode();
             UserInfo user = new UserInfo(
@@ -180,7 +200,7 @@ public class MobileIdService implements IMobileIdService {
                     identityUser.getCountry(),
                     PersonalCodeHelper.getDateOfBirth(identityUser.getIdentityCode()),
                     session.getPhoneNumber(),
-                    nonce);
+                    context.nonce());
 
             // Add base64-encoded certificate to userinfo
             if (authentication.getCertificate() != null) {
@@ -193,13 +213,9 @@ public class MobileIdService implements IMobileIdService {
                 }
             }
 
-            oidcSessionStore.storeCode(code, user, session.getPkceData());
-            StringBuilder redirectUrl = new StringBuilder()
-                    .append(client.getRedirectUri(redirectUri)).append("?code=").append(code);
-            if (state != null) {
-                redirectUrl.append("&state=").append(state);
-            }
-            response.redirectUrl = redirectUrl.toString();
+            oidcSessionStore.storeAuthorizationGrant(code,
+                    new AuthorizationGrant(user, context.clientId(), context.redirectUri(), context.scope(), claimedSession.getPkceData()));
+            response.redirectUrl = OidcRedirects.authorizationResponse(context.redirectUri(), code, context.state());
         }
         return response;
     }

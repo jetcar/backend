@@ -9,6 +9,9 @@ import com.example.oidc.storage.OidcClient;
 import com.example.oidc.storage.OidcClientRegistry;
 import com.example.oidc.storage.IOidcSessionStore;
 import com.example.oidc.storage.UserInfo;
+import com.example.oidc.storage.AuthorizationGrant;
+import com.example.oidc.storage.AuthorizationContext;
+import com.example.oidc.util.OidcRedirects;
 import com.example.oidc.util.PersonalCodeHelper;
 import com.example.oidc.util.RandomCodeGenerator;
 import eu.webeid.security.certificate.CertificateData;
@@ -51,12 +54,15 @@ public class IdcardService implements IIdcardService {
             String state,
             String nonce,
             String codeChallenge,
-            String codeChallengeMethod) {
+            String codeChallengeMethod,
+            String scope) {
+        AuthorizationContext context = AuthorizationContext.create(clientRegistry, clientId, redirectUri, state, nonce, scope);
         ChallengeNonce challengeNonce = challengeNonceGenerator.generateAndStoreNonce();
         IdCardChallengeResponse resp = new IdCardChallengeResponse();
         String sessionId = RandomCodeGenerator.generateRandomCode();
 
         IdCardSession session = new IdCardSession(false, challengeNonce.getBase64EncodedNonce());
+        session.setAuthorizationContext(context);
 
         // Store PKCE data in session if provided
         if (codeChallenge != null && !codeChallenge.isEmpty()) {
@@ -78,7 +84,8 @@ public class IdcardService implements IIdcardService {
             String redirectUri,
             String state,
             String nonce,
-            String sessionId) {
+            String sessionId,
+            String scope) {
         IdCardLoginResponse resp = new IdCardLoginResponse();
         Object authTokenObj = body.getAuthToken();
         eu.webeid.security.authtoken.WebEidAuthToken authToken = null;
@@ -105,6 +112,12 @@ public class IdcardService implements IIdcardService {
                 resp.error = "Session not found or expired";
                 return resp;
             }
+        }
+
+        AuthorizationContext context = idCardSession == null ? null : idCardSession.getAuthorizationContext();
+        if (context == null || !context.matches(clientId, redirectUri, state, nonce, scope)) {
+            resp.error = "Invalid authorization context";
+            return resp;
         }
 
         X509Certificate certificate;
@@ -151,6 +164,13 @@ public class IdcardService implements IIdcardService {
             return resp;
         }
 
+        IdCardSession claimedSession = oidcSessionStore.consumeIdCardSession(sessionId);
+        if (claimedSession == null || !context.equals(claimedSession.getAuthorizationContext())
+                || !idCardSession.getChallengeNonce().equals(claimedSession.getChallengeNonce())) {
+            resp.error = "Session not found or already completed";
+            return resp;
+        }
+
         // Replace UUID with secure random code
         String code = RandomCodeGenerator.generateRandomCode();
         UserInfo user = new UserInfo(
@@ -160,16 +180,11 @@ public class IdcardService implements IIdcardService {
                 country.get(),
                 dateOfBirth,
                 null,
-                nonce);
+                context.nonce());
         user.setCert(certBase64);
-        oidcSessionStore.storeCode(code, user, idCardSession != null ? idCardSession.getPkceData() : null);
-
-        StringBuilder redirect = new StringBuilder(client.getRedirectUri(redirectUri))
-                .append("?code=").append(code);
-        if (state != null) {
-            redirect.append("&state=").append(state);
-        }
-        resp.redirectUrl = redirect.toString();
+        oidcSessionStore.storeAuthorizationGrant(code,
+                new AuthorizationGrant(user, context.clientId(), context.redirectUri(), context.scope(), claimedSession.getPkceData()));
+        resp.redirectUrl = OidcRedirects.authorizationResponse(context.redirectUri(), code, context.state());
         return resp;
     }
 }

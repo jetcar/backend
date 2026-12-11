@@ -34,6 +34,9 @@ public interface IRedisClient {
      */
     String getValue(String key);
 
+    /** Atomically retrieves and removes a value. Requires Redis 6.2 or newer. */
+    String getAndDelete(String key);
+
     /**
      * Deletes a key from Redis.
      *

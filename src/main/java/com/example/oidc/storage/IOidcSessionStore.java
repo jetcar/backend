@@ -11,6 +11,18 @@ import com.example.oidc.dto.SmartIdSession;
  */
 public interface IOidcSessionStore {
 
+    void storeAuthorizationGrant(String code, AuthorizationGrant grant);
+
+    AuthorizationGrant getAuthorizationGrant(String code);
+
+    AuthorizationGrant consumeAuthorizationGrant(String code);
+
+    IdCardSession consumeIdCardSession(String sessionId);
+
+    MobileIdSession consumeMobileIdSession(String sessionId);
+
+    SmartIdSession consumeSmartIdSession(String sessionId);
+
     /**
      * Stores a Mobile-ID authentication session.
      *

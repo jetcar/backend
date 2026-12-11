@@ -29,7 +29,8 @@ public interface IMobileIdService {
                         String clientId,
                         String redirectUri,
                         String codeChallenge,
-                        String codeChallengeMethod);
+                        String codeChallengeMethod,
+                        String state, String nonce, String scope);
 
         /**
          * Checks the status of an ongoing Mobile-ID authentication session.

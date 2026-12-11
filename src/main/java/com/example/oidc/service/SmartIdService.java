@@ -8,6 +8,9 @@ import com.example.oidc.storage.OidcClient;
 import com.example.oidc.storage.OidcClientRegistry;
 import com.example.oidc.storage.IOidcSessionStore;
 import com.example.oidc.storage.UserInfo;
+import com.example.oidc.storage.AuthorizationGrant;
+import com.example.oidc.storage.AuthorizationContext;
+import com.example.oidc.util.OidcRedirects;
 
 import ee.sk.smartid.AuthenticationHash;
 import ee.sk.smartid.AuthenticationIdentity;
@@ -55,7 +58,8 @@ public class SmartIdService implements ISmartIdService {
 
     @Override
     public SmartIdStartResponse startSmartId(String country, String personalCode, String codeChallenge,
-            String codeChallengeMethod) {
+            String codeChallengeMethod, String clientId, String redirectUri, String state, String nonce, String scope) {
+        AuthorizationContext context = AuthorizationContext.create(clientRegistry, clientId, redirectUri, state, nonce, scope);
         // For security reasons a new hash value must be created for each new
         // authentication request
 
@@ -65,6 +69,7 @@ public class SmartIdService implements ISmartIdService {
         String sessionId = RandomCodeGenerator.generateRandomCode();
 
         SmartIdSession session = new SmartIdSession(false, country, personalCode, authenticationHash.getHashInBase64());
+        session.setAuthorizationContext(context);
 
         // Store PKCE data in session if provided
         if (codeChallenge != null && !codeChallenge.isEmpty()) {
@@ -89,11 +94,13 @@ public class SmartIdService implements ISmartIdService {
         SmartIdCheckResponse response = new SmartIdCheckResponse();
         response.sessionId = sessionId;
 
-        if (session == null) {
+        AuthorizationContext context = session == null ? null : session.getAuthorizationContext();
+        if (context == null || !context.matches(clientId, redirectUri, state, nonce, scope)
+                || !"code".equals(responseType)) {
             response.complete = false;
             response.validClient = false;
             response.authorized = false;
-            response.error = "Session not found";
+            response.error = "Invalid or expired authorization context";
             return response;
         }
 
@@ -153,6 +160,13 @@ public class SmartIdService implements ISmartIdService {
             if (authorized && validClient && session != null) {
                 client = clientRegistry.getClient(clientId);
                 if (client != null) {
+                    SmartIdSession claimedSession = oidcSessionStore.consumeSmartIdSession(sessionId);
+                    if (claimedSession == null || !context.equals(claimedSession.getAuthorizationContext())
+                            || !session.getAuthenticationHash().equals(claimedSession.getAuthenticationHash())) {
+                        response.authorized = false;
+                        response.error = "Session not found or already completed";
+                        return response;
+                    }
                     String code = RandomCodeGenerator.generateRandomCode();
                     UserInfo user = new UserInfo(
                             session.getPersonalCode(),
@@ -161,18 +175,14 @@ public class SmartIdService implements ISmartIdService {
                             session.getCountry(),
                             authIdentity.getDateOfBirth().get(),
                             null,
-                            nonce);
+                            context.nonce());
 
                     String base64 = getCertificateBase64(authIdentity.getAuthCertificate());
                     user.setCert(base64); // set base64 certificate
 
-                    oidcSessionStore.storeCode(code, user, session.getPkceData());
-                    StringBuilder redirectUrl = new StringBuilder();
-                    redirectUrl.append(client.getRedirectUri(redirectUri)).append("?code=").append(code);
-                    if (state != null) {
-                        redirectUrl.append("&state=").append(state);
-                    }
-                    response.redirectUrl = redirectUrl.toString();
+                    oidcSessionStore.storeAuthorizationGrant(code,
+                            new AuthorizationGrant(user, context.clientId(), context.redirectUri(), context.scope(), claimedSession.getPkceData()));
+                    response.redirectUrl = OidcRedirects.authorizationResponse(context.redirectUri(), code, context.state());
                 }
             }
         } catch (Exception e) {

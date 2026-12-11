@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 @Component
 public class OidcSessionStore implements IOidcSessionStore {
+    private static final String GRANT_PREFIX = "oidc:grant:";
     private static final String MOBILEID_SESSION_PREFIX = "mobileid:session:";
     private static final String CODE_PREFIX = "oidc:code:";
     private static final String TOKEN_PREFIX = "oidc:token:";
@@ -28,6 +29,48 @@ public class OidcSessionStore implements IOidcSessionStore {
     @Autowired
     public OidcSessionStore(IRedisClient redisClient) {
         this.redisClient = redisClient;
+    }
+
+    @Override
+    public void storeAuthorizationGrant(String code, AuthorizationGrant grant) {
+        redisClient.setObject(GRANT_PREFIX + code, grant, 300, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @Override
+    public AuthorizationGrant getAuthorizationGrant(String code) {
+        return redisClient.getObject(GRANT_PREFIX + code, AuthorizationGrant.class);
+    }
+
+    @Override
+    public AuthorizationGrant consumeAuthorizationGrant(String code) {
+        return consume(GRANT_PREFIX + code, AuthorizationGrant.class);
+    }
+
+    @Override
+    public IdCardSession consumeIdCardSession(String sessionId) {
+        return consume(IDCARD_SESSION_PREFIX + sessionId, IdCardSession.class);
+    }
+
+    @Override
+    public MobileIdSession consumeMobileIdSession(String sessionId) {
+        return consume(MOBILEID_SESSION_PREFIX + sessionId, MobileIdSession.class);
+    }
+
+    @Override
+    public SmartIdSession consumeSmartIdSession(String sessionId) {
+        return consume(SMARTID_SESSION_PREFIX + sessionId, SmartIdSession.class);
+    }
+
+    private <T> T consume(String key, Class<T> type) {
+        String json = redisClient.getAndDelete(key);
+        if (json == null) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, type);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Invalid stored authorization grant", e);
+        }
     }
 
     @Override
@@ -97,11 +140,7 @@ public class OidcSessionStore implements IOidcSessionStore {
 
     @Override
     public void storeToken(String token, UserInfo user) {
-        try {
-            redisClient.setObject(TOKEN_PREFIX + token, user);
-        } catch (Exception e) {
-            log.error("Failed to store token {}: {}", token, e.getMessage());
-        }
+        redisClient.setObject(TOKEN_PREFIX + token, user, 3600, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     @Override

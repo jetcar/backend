@@ -23,7 +23,8 @@ public interface ISmartIdService {
                         String country,
                         String personalCode,
                         String codeChallenge,
-                        String codeChallengeMethod);
+                        String codeChallengeMethod,
+                        String clientId, String redirectUri, String state, String nonce, String scope);
 
         /**
          * Checks the status of an ongoing Smart-ID authentication session.

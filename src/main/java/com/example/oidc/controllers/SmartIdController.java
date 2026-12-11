@@ -27,8 +27,12 @@ public class SmartIdController {
             @Parameter(description = "Country code (e.g., EE, LT, LV)", required = true) @RequestParam String country,
             @Parameter(description = "Personal identification code", required = true) @RequestParam String personalCode,
             @Parameter(description = "PKCE code challenge") @RequestParam(required = false) String code_challenge,
-            @Parameter(description = "PKCE code challenge method (S256 or plain)") @RequestParam(required = false) String code_challenge_method) {
-        return smartIdService.startSmartId(country, personalCode, code_challenge, code_challenge_method);
+            @Parameter(description = "PKCE code challenge method (S256 or plain)") @RequestParam(required = false) String code_challenge_method,
+            @RequestParam String client_id, @RequestParam String redirect_uri,
+            @RequestParam(required = false) String state, @RequestParam(required = false) String nonce,
+            @RequestParam String scope) {
+        return smartIdService.startSmartId(country, personalCode, code_challenge, code_challenge_method,
+                client_id, redirect_uri, state, nonce, scope);
     }
 
     @GetMapping("/smartid/check")

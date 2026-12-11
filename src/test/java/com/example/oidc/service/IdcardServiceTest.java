@@ -7,6 +7,8 @@ import com.example.oidc.dto.IdCardSession;
 import com.example.oidc.storage.OidcClient;
 import com.example.oidc.storage.OidcClientRegistry;
 import com.example.oidc.storage.OidcSessionStore;
+import com.example.oidc.storage.AuthorizationGrant;
+import com.example.oidc.storage.AuthorizationContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import eu.webeid.security.authtoken.WebEidAuthToken;
 import eu.webeid.security.certificate.CertificateData;
@@ -29,6 +31,12 @@ class IdcardServiceTest {
         private OidcClientRegistry clientRegistry;
         private OidcSessionStore oidcSessionStore;
         private IdcardService idcardService;
+        private org.mockito.MockedStatic<CertificateData> certificateData;
+
+        @org.junit.jupiter.api.AfterEach
+        void closeCertificateData() {
+                if (certificateData != null) certificateData.close();
+        }
 
         @BeforeEach
         void setUp() {
@@ -36,6 +44,8 @@ class IdcardServiceTest {
                 authTokenValidator = mock(AuthTokenValidator.class);
                 clientRegistry = mock(OidcClientRegistry.class);
                 oidcSessionStore = mock(OidcSessionStore.class);
+                when(clientRegistry.isValidClient("client1", "http://localhost")).thenReturn(
+                                new OidcClient("client1", "secret", java.util.List.of("http://localhost"), "openid"));
                 idcardService = new IdcardService(
                                 challengeNonceGenerator,
                                 authTokenValidator,
@@ -50,7 +60,7 @@ class IdcardServiceTest {
                 when(mockNonce.getBase64EncodedNonce()).thenReturn("test-nonce");
 
                 IdCardChallengeResponse result = idcardService.createChallenge("client1", "http://localhost", "state1",
-                                "nonce1", "codeChallenge1", "S256");
+                                "nonce1", "codeChallenge1", "S256", "openid");
                 assertNotNull(result.nonce);
                 assertNotNull(result.sessionId);
                 assertEquals("test-nonce", result.nonce);
@@ -60,7 +70,7 @@ class IdcardServiceTest {
         void testLoginMissingAuthToken() {
                 IdCardLoginRequest body = new IdCardLoginRequest();
                 IdCardLoginResponse response = idcardService.login(body, "client1", "http://localhost", "state1",
-                                "nonce1", "session1");
+                                "nonce1", "session1", "openid");
                 assertEquals("Missing or invalid authToken", response.error);
         }
 
@@ -70,7 +80,7 @@ class IdcardServiceTest {
                 body.setAuthToken(Map.of("dummy", "value"));
                 when(oidcSessionStore.getIdCardSession("session1")).thenReturn(null);
                 IdCardLoginResponse response = idcardService.login(body, "client1", "http://localhost", "state1",
-                                "nonce1", "session1");
+                                "nonce1", "session1", "openid");
                 assertEquals("Session not found or expired", response.error);
         }
 
@@ -92,7 +102,10 @@ class IdcardServiceTest {
 
                 IdCardSession mockSession = mock(IdCardSession.class);
                 when(mockSession.getChallengeNonce()).thenReturn("challenge-nonce");
+                when(mockSession.getAuthorizationContext()).thenReturn(
+                                new AuthorizationContext("client1", "http://localhost", "state1", "nonce1", "openid"));
                 when(oidcSessionStore.getIdCardSession("session1")).thenReturn(mockSession);
+                when(oidcSessionStore.consumeIdCardSession("session1")).thenReturn(mockSession);
 
                 IdcardService service = new IdcardService(
                                 challengeNonceGenerator,
@@ -105,7 +118,7 @@ class IdcardServiceTest {
 
                 // Mock certificate data
                 when(mockCert.getEncoded()).thenReturn(new byte[] { 1, 2, 3 });
-                mockStatic(CertificateData.class);
+                certificateData = mockStatic(CertificateData.class);
                 when(CertificateData.getSubjectCountryCode(mockCert)).thenReturn(Optional.of("EE"));
                 when(CertificateData.getSubjectIdCode(mockCert)).thenReturn(Optional.of("PNOEE-40404040009"));
                 when(CertificateData.getSubjectGivenName(mockCert)).thenReturn(Optional.of("John"));
@@ -113,12 +126,19 @@ class IdcardServiceTest {
 
                 OidcClient mockClient = mock(OidcClient.class);
                 when(mockClient.getRedirectUri(any())).thenReturn("http://localhost");
+                when(mockClient.getScope()).thenReturn("openid");
                 when(clientRegistry.isValidClient(any(), any())).thenReturn(mockClient);
 
                 IdCardLoginResponse response = service.login(body, "client1", "http://localhost", "state1", "nonce1",
-                                "session1");
+                                "session1", "openid");
                 assertNotNull(response.redirectUrl);
                 assertTrue(response.redirectUrl.contains("http://localhost"));
                 assertNull(response.error);
+                var grant = org.mockito.ArgumentCaptor.forClass(AuthorizationGrant.class);
+                verify(oidcSessionStore).storeAuthorizationGrant(anyString(), grant.capture());
+                assertEquals("client1", grant.getValue().clientId());
+                assertEquals("http://localhost", grant.getValue().redirectUri());
+                assertEquals("nonce1", grant.getValue().user().getNonce());
+                assertEquals("openid", grant.getValue().scope());
         }
 }

@@ -30,9 +30,12 @@ public class MobileIdController {
             @Parameter(description = "OAuth2 client ID") @RequestParam(required = false) String client_id,
             @Parameter(description = "OAuth2 redirect URI") @RequestParam(required = false) String redirect_uri,
             @Parameter(description = "PKCE code challenge") @RequestParam(required = false) String code_challenge,
-            @Parameter(description = "PKCE code challenge method (S256 or plain)") @RequestParam(required = false) String code_challenge_method) {
+            @Parameter(description = "PKCE code challenge method (S256 or plain)") @RequestParam(required = false) String code_challenge_method,
+            @RequestParam(required = false) String state,
+            @RequestParam(required = false) String nonce,
+            @RequestParam String scope) {
         return mobileIdService.startMobileId(personalCode, phoneNumber, countryCode, client_id, redirect_uri,
-                code_challenge, code_challenge_method);
+                code_challenge, code_challenge_method, state, nonce, scope);
     }
 
     @GetMapping("/mobileid/check")

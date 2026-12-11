@@ -54,6 +54,11 @@ public class RedisClient implements IRedisClient {
     }
 
     @Override
+    public String getAndDelete(String key) {
+        return redisTemplate.opsForValue().getAndDelete(key);
+    }
+
+    @Override
     public void delete(String key) {
         try {
             redisTemplate.delete(key);

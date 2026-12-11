@@ -45,4 +45,16 @@ public class OidcClient {
     public String getScope() {
         return scope;
     }
+
+    public String authorizedScope(String requestedScope) {
+        if (requestedScope == null || requestedScope.isBlank()) {
+            return scope;
+        }
+        var allowed = new java.util.HashSet<>(java.util.Arrays.asList(scope.trim().split("\\s+")));
+        var requested = java.util.Arrays.asList(requestedScope.trim().split("\\s+"));
+        if (!allowed.containsAll(requested)) {
+            throw new IllegalArgumentException("Invalid scope");
+        }
+        return String.join(" ", requested);
+    }
 }

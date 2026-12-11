@@ -28,7 +28,8 @@ public interface IIdcardService {
                         String state,
                         String nonce,
                         String codeChallenge,
-                        String codeChallengeMethod);
+                        String codeChallengeMethod,
+                        String scope);
 
         /**
          * Validates ID-Card authentication token and completes login.
@@ -48,5 +49,6 @@ public interface IIdcardService {
                         String redirectUri,
                         String state,
                         String nonce,
-                        String sessionId);
+                        String sessionId,
+                        String scope);
 }

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.oidc.storage.OidcClientRegistry;
+import com.example.oidc.util.OidcRedirects;
 import com.nimbusds.oauth2.sdk.AuthorizationRequest;
 import com.nimbusds.oauth2.sdk.id.ClientID;
 import java.net.URI;
@@ -50,20 +51,14 @@ public class OidcAuthorizationController {
         ClientID clientID = request.getClientID();
         URI redirectUri = request.getRedirectionURI();
         // Validate client (client_id and redirect_uri)
-        var validClient = clientRegistry.isValidClient(clientID.getValue(), redirectUri.toString());
-        if (clientID == null || redirectUri == null || validClient == null) {
+        if (clientID == null || redirectUri == null || redirectUri.getFragment() != null
+                || clientRegistry.isValidClient(clientID.getValue(), redirectUri.toString()) == null) {
             return new org.springframework.web.servlet.view.RedirectView("/error?error=Invalid+client_id");
         }
         // Use X-Forwarded-Prefix from HAProxy, or empty string if running directly
-        String basePath = (forwardedPrefix != null && !forwardedPrefix.isEmpty()) ? forwardedPrefix : "";
+        String basePath = (forwardedPrefix != null && forwardedPrefix.matches("(?:/[A-Za-z0-9_-]+)+")) ? forwardedPrefix : "";
         // Redirect to index.html with all OIDC parameters
-        StringBuilder redirectUrl = new StringBuilder(basePath).append("/index.html?");
-        for (Map.Entry<String, String> entry : params.entrySet()) {
-            redirectUrl.append(entry.getKey()).append("=").append(entry.getValue()).append("&");
-        }
-        if (redirectUrl.charAt(redirectUrl.length() - 1) == '&') {
-            redirectUrl.setLength(redirectUrl.length() - 1);
-        }
-        return new org.springframework.web.servlet.view.RedirectView(redirectUrl.toString());
+        return new org.springframework.web.servlet.view.RedirectView(
+                OidcRedirects.appendQuery(basePath + "/index.html", params));
     }
 }

@@ -1,6 +1,15 @@
 package com.example.oidc.dto;
 
 public class IdCardSession {
+    private com.example.oidc.storage.AuthorizationContext authorizationContext;
+
+    public com.example.oidc.storage.AuthorizationContext getAuthorizationContext() {
+        return authorizationContext;
+    }
+
+    public void setAuthorizationContext(com.example.oidc.storage.AuthorizationContext authorizationContext) {
+        this.authorizationContext = authorizationContext;
+    }
     private boolean complete;
     private String challengeNonce;
     private PkceData pkceData;

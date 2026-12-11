@@ -20,7 +20,7 @@ public class PkceValidator {
      * @return true if valid, false otherwise
      */
     public static boolean validate(String codeVerifier, String codeChallenge, String codeChallengeMethod) {
-        if (codeVerifier == null || codeChallenge == null) {
+        if (codeVerifier == null || !codeVerifier.matches("[A-Za-z0-9._~-]{43,128}") || codeChallenge == null) {
             return false;
         }
 
